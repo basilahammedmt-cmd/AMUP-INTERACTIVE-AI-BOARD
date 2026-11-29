@@ -121,6 +121,16 @@ textarea.txt{position:absolute;z-index:7;background:transparent;border:2px dashe
 .menu button:hover,.menu button[aria-pressed="true"]{background:var(--chrome-2)}
 .logo{background:#fff;border-radius:7px;padding:2px;height:32px;width:auto}
 .lessbtn{display:flex;align-items:center;gap:6px;height:44px;border:0;border-radius:12px;background:var(--accent);color:var(--accent-ink);padding:0 14px;font-family:var(--f-display);font-weight:600;font-size:17px;cursor:pointer}
+.lessbtn[aria-pressed=true]{box-shadow:0 0 0 3px #fff,0 0 0 5px #c98a00}
+.labov{position:absolute;inset:0;z-index:60;display:flex;flex-direction:column;background:#14302a;touch-action:none}
+.labbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#0d221d;color:#fff;font-family:var(--f-display)}
+.labbar b{font-size:18px}.labbar .sp{flex:1}
+.labbar button{height:42px;border:0;border-radius:10px;padding:0 14px;font:600 15px var(--f-body);background:#e8efe9;color:#14302a;cursor:pointer}
+.labbar button.x{background:#d62828;color:#fff}
+.labwrap{position:relative;flex:1;min-height:0}.labwrap canvas{position:absolute;inset:0;display:block;touch-action:none}
+.labinfo{position:absolute;overflow:auto;background:rgba(255,255,255,.95);color:#1d2a26;border-radius:14px;padding:10px 14px;font:500 16px/1.55 "Noto Sans Malayalam",sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.3);pointer-events:auto}
+.labinfo .lt{font-weight:700;font-size:17px;color:#7a3fc4}.labinfo .eq{margin-top:6px;font:700 20px/1.4 sans-serif;color:#0f5c4b}.labinfo .tip{margin-top:6px;color:#8a5a00;font-weight:600}
+@media (max-width:560px){.labbar b{font-size:15px}.labbar button{padding:0 9px;font-size:13px}}
 .lessbtn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .lesson{position:absolute;z-index:8;top:12px;left:max(12px,env(safe-area-inset-left,0px));bottom:12px;width:min(480px,calc(100% - 24px));background:var(--chrome);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;-webkit-user-select:text;user-select:text}
 .lesson header{display:flex;align-items:center;gap:8px;padding:12px 12px 8px 16px}
@@ -190,6 +200,8 @@ textarea.txt{position:absolute;z-index:7;background:transparent;border:2px dashe
     <div class="brand"><img src="logo.png" alt="" width="30" height="32" class="logo"><span>AMUP AI ബോർഡ്</span></div>
     <button class="lessbtn" id="lessons" type="button"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h7"/></svg>പാഠങ്ങൾ</button>
     <button class="lessbtn" id="uploads" type="button" style="background:#2f6fd6"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>അപ്‌ലോഡ്</button>
+    <button class="lessbtn" id="labbtn" type="button" style="background:#7a3fc4"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 14h9"/></svg>ലാബ്</button>
+    <button class="lessbtn" id="rulerbtn" type="button" style="background:#c98a00" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/></svg>റൂളർ</button>
     <div class="grp">
       <button class="ib" id="undo" title="തിരികെ (Undo)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
       <button class="ib" id="redo" title="വീണ്ടും (Redo)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
@@ -448,6 +460,7 @@ function draw(){
   for(const o of objs()) drawObj(ctx,o);
   for(const o of objs()) if(o.type==='image') drawClose(ctx,o);
   if(live){ if(live.magic){ ctx.save(); ctx.setLineDash([10,8]); drawObj(ctx,{...live,color:'#e0a000',size:4}); ctx.restore(); } else drawObj(ctx,live); }
+  drawRuler(ctx);
   if(sel && objs().includes(sel)){
     const b = bbox(sel); ctx.save(); ctx.strokeStyle='#0f7a63'; ctx.lineWidth=2; ctx.setLineDash([6,5]);
     ctx.strokeRect(b.x-6,b.y-6,b.w+12,b.h+12); ctx.setLineDash([]);
@@ -517,6 +530,61 @@ function eraseAt(x,y){
 // ---------- pointer handling ----------
 let ptr=null, start=null, before=null, drag=null, eraserAt=null, magicPending=null;
 const pos = e => { const r=cv.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; };
+// ---------- ruler: move with one finger, turn and stretch with two, pen lines snap to its edges ----------
+const RW = 70, PXCM = 38;              // ruler width, pixels per "centimetre"
+let ruler = store.get('vb-ruler') || null; // {x,y,len,ang,on}
+let rdrag = null, rpinch = null;
+function rulerOn(){ return !!(ruler && ruler.on); }
+function rLocal(x,y){ const c=Math.cos(ruler.ang), s=Math.sin(ruler.ang), dx=x-ruler.x, dy=y-ruler.y; return [dx*c+dy*s, -dx*s+dy*c]; }
+function rWorld(u,v){ const c=Math.cos(ruler.ang), s=Math.sin(ruler.ang); return [ruler.x+u*c-v*s, ruler.y+u*s+v*c]; }
+const rRot = () => [ruler.len/2, -34];
+function rulerPart(x,y){
+  if(!rulerOn()) return null; const [u,v]=rLocal(x,y);
+  const [ru,rv]=rRot(); if(Math.hypot(u-ru,v-rv)<26) return 'rot';
+  if(Math.hypot(u-ruler.len, v-RW/2)<30) return 'len';
+  if(u>=-6 && u<=ruler.len+6 && v>=-4 && v<=RW+4) return 'move';
+  return null;
+}
+function drawRuler(c){
+  if(!rulerOn()) return; const L=ruler.len;
+  c.save(); c.translate(ruler.x,ruler.y); c.rotate(ruler.ang);
+  c.shadowColor='rgba(0,0,0,.35)'; c.shadowBlur=10; c.shadowOffsetY=3;
+  c.fillStyle='rgba(255,226,120,.88)'; c.beginPath(); c.roundRect(0,0,L,RW,8); c.fill();
+  c.shadowColor='transparent'; c.strokeStyle='#8a6400'; c.lineWidth=1.5; c.stroke();
+  c.strokeStyle='#3b2a00'; c.fillStyle='#3b2a00'; c.font='600 13px "Noto Sans Malayalam",sans-serif'; c.textAlign='center';
+  const n=Math.floor((L-12)/(PXCM/10));
+  for(let i=0;i<=n;i++){ const x=12+i*PXCM/10, big=i%10===0, mid=i%5===0;
+    c.lineWidth=big?1.6:1; c.beginPath(); c.moveTo(x,0); c.lineTo(x, big?22:mid?15:9); c.stroke();
+    if(big) c.fillText(String(i/10), x, 38); }
+  c.font='600 11px sans-serif'; c.textAlign='left'; c.fillText('cm', 14, RW-10);
+  // stretch handle
+  c.fillStyle='#ffffff'; c.strokeStyle='#8a6400'; c.lineWidth=3; c.beginPath(); c.arc(L,RW/2,17,0,7); c.fill(); c.stroke();
+  c.strokeStyle='#3b2a00'; c.lineWidth=2.2; c.beginPath(); c.moveTo(L-8,RW/2); c.lineTo(L+8,RW/2); c.moveTo(L-4,RW/2-4); c.lineTo(L-8,RW/2); c.lineTo(L-4,RW/2+4); c.moveTo(L+4,RW/2-4); c.lineTo(L+8,RW/2); c.lineTo(L+4,RW/2+4); c.stroke();
+  // turn handle
+  const [ru,rv]=rRot(); c.fillStyle='#ffffff'; c.strokeStyle='#8a6400'; c.lineWidth=3; c.beginPath(); c.arc(ru,rv,17,0,7); c.fill(); c.stroke();
+  c.strokeStyle='#3b2a00'; c.lineWidth=2.2; c.beginPath(); c.arc(ru,rv,8,-2.6,1.6); c.stroke(); c.beginPath(); c.moveTo(ru+1,rv+8); c.lineTo(ru-4,rv+5); c.lineTo(ru+1,rv+3); c.stroke();
+  c.restore();
+  if(rdrag?.mode==='rot' || rpinch){ // show the angle while turning: handy for maths
+    let d=Math.round(((ruler.ang*180/Math.PI)%360+360)%360); const [mx,my]=rWorld(L/2,RW/2);
+    c.save(); c.fillStyle='rgba(20,30,28,.85)'; c.beginPath(); c.roundRect(mx-34,my-62,68,32,10); c.fill(); c.fillStyle='#fff'; c.font='700 18px sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(d+'°',mx,my-46); c.restore();
+  }
+}
+function snapAng(a){ const step=Math.PI/4; const r=Math.round(a/step)*step; return Math.abs(a-r)<0.05 ? r : a; }
+function saveRuler(){ store.set('vb-ruler', ruler); }
+function toggleRuler(){
+  if(!ruler) ruler={x:Math.max(20,W/2-260), y:Math.max(80,H/2-RW/2), len:Math.min(520, W-80), ang:0, on:false};
+  ruler.on=!ruler.on;
+  if(ruler.on){ const [cx,cy]=rWorld(ruler.len/2,RW/2); if(cx<0||cx>W||cy<0||cy>H){ ruler.x=Math.max(20,W/2-ruler.len/2); ruler.y=H/2-RW/2; ruler.ang=0; } }
+  $('#rulerbtn').setAttribute('aria-pressed', ruler.on); saveRuler(); draw();
+  if(ruler.on) hint('ruler', 'റൂളർ വിരൽ കൊണ്ട് നീക്കാം. ⟳ തിരിക്കാൻ, ↔ നീളം മാറ്റാൻ. രണ്ടു വിരൽ കൊണ്ടും തിരിക്കാം. പേന റൂളറിന്റെ അരികിൽ വച്ച് വരച്ചാൽ നേർവര കിട്ടും.', 6000);
+}
+// pen lines along an edge: returns the edge (v) to snap to, or null
+function rulerEdge(x,y){
+  if(!rulerOn()) return null; const [u,v]=rLocal(x,y); if(u<-10||u>ruler.len+10) return null;
+  if(v>-34 && v<8) return 0; if(v>RW-8 && v<RW+34) return RW; return null;
+}
+function snapPt(x,y,edge,size){ const [u]=rLocal(x,y); const off = edge===0 ? -size/2-1 : RW+size/2+1; return rWorld(Math.max(0,Math.min(ruler.len,u)), off); }
+
 // two-finger pinch: enlarge or shrink the selected item (or the item under the fingers)
 const touches = new Map(); let pinch=null;
 const tdist = () => { const [a,b]=[...touches.values()]; return Math.hypot(a[0]-b[0],a[1]-b[1]); };
@@ -525,21 +593,30 @@ function centerOn(o, cx, cy){ const b=bbox(o); moveObj(o, cx-(b.x+b.w/2), cy-(b.
 cv.addEventListener('pointerdown', e => {
   if(e.pointerType==='touch'){ touches.set(e.pointerId, pos(e));
     if(touches.size===2){
-      const [mx,my]=tmid(); const target = (sel && objs().includes(sel)) ? sel : topHit(mx,my);
+      const [mx,my]=tmid();
+      const tp=[...touches.values()];
+      if(rulerOn() && (rdrag || tp.some(q=>rulerPart(q[0],q[1])))){
+        if(live){ live=null; } if(ptr!==null){ try{cv.releasePointerCapture(ptr);}catch{} ptr=null; } rdrag=null; drag=null;
+        rpinch={a0:Math.atan2(tp[1][1]-tp[0][1], tp[1][0]-tp[0][0]), d0:Math.max(20,tdist()), m0:[mx,my], r0:{...ruler}}; draw(); return;
+      } const target = (sel && objs().includes(sel)) ? sel : topHit(mx,my);
       if(live){ live=null; } if(ptr!==null){ try{cv.releasePointerCapture(ptr);}catch{} ptr=null; } drag=null;
       if(target){ const b=bbox(target), group=[target, ...riders(target)]; pinch={o:target, group, origs:group.map(g=>JSON.parse(JSON.stringify(g))), orig:JSON.parse(JSON.stringify(target)), d0:Math.max(20,tdist()), c:[b.x+b.w/2,b.y+b.h/2], before:snapshot()}; sel=target; if(st.tool!=='select') setTool('select'); sel=target; }
       draw(); return;
     }
   }
-  if(pinch) return;
+  if(pinch||rpinch) return;
   if(ptr!==null) return; // ignore second finger / palm while drawing
   closeMenus(); hideMagicChip(); closePop();
   { const [x,y]=pos(e); const ci=closeHit(x,y); if(ci){ const b0=snapshot(); page().objs=objs().filter(o=>o!==ci); if(sel===ci) sel=null; commit(b0); draw(); e.preventDefault(); return; } }
+  { const [x,y]=pos(e); const part = (st.tool==='pen'||st.tool==='hl') && rulerEdge(x,y)!==null && rulerPart(x,y)!=='rot' && rulerPart(x,y)!=='len' ? null : rulerPart(x,y);
+    if(part){ ptr=e.pointerId; try{ cv.setPointerCapture(ptr); }catch{} rdrag={mode:part, last:[x,y], r0:{...ruler}, p0:[x,y]}; draw(); return; } }
   ptr = e.pointerId; try{ cv.setPointerCapture(ptr); }catch{}
   const [x,y] = pos(e); start=[x,y]; before = snapshot();
   const t = st.tool, pr = e.pointerType==='pen' ? (e.pressure||.5) : .5;
+  const edge = (t==='pen'||t==='hl') ? rulerEdge(x,y) : null;
   if(t==='pen'||t==='magic'||t==='conv') live = {type:'stroke', pts:[[x,y,pr]], color:st.color, size:st.size.pen, magic:(t==='magic'||t==='conv')?t:false};
   else if(t==='hl') live = {type:'stroke', pts:[[x,y,.5]], color:st.hlColor, size:st.size.hl, hl:true};
+  if(edge!==null && live){ const [sx,sy]=snapPt(x,y,edge,live.size); live.pts=[[sx,sy,.5]]; live.edge=edge; }
   else if(t==='shape') live = {type:'shape', kind:st.shape, x1:x,y1:y,x2:x,y2:y, color:st.color, size:st.size.shape};
   else if(t==='eraser'){ eraserAt=[x,y]; eraseAt(x,y); draw(); }
   else if(t==='text'){ ptr=null; openTextEditor(x,y); return; }
@@ -553,11 +630,23 @@ cv.addEventListener('pointermove', e => {
   if(pinch){ if(touches.size===2){ const s=Math.max(.15, Math.min(12, tdist()/pinch.d0));
       if(pinch.group.length>1) pinch.group.forEach((g,i)=>scaleAbout(g, pinch.origs[i], s, pinch.c[0], pinch.c[1]));
       else { scaleObj(pinch.o, pinch.orig, s); centerOn(pinch.o, pinch.c[0], pinch.c[1]); } draw(); } return; }
+  if(rpinch){ if(touches.size===2){ const tp=[...touches.values()], [mx,my]=tmid(), r0=rpinch.r0;
+      const da=Math.atan2(tp[1][1]-tp[0][1], tp[1][0]-tp[0][0])-rpinch.a0, ang=snapAng(r0.ang+da), dd=ang-r0.ang;
+      const len=Math.max(150, Math.min(Math.max(W,H)*1.5, r0.len*tdist()/rpinch.d0));
+      const ox=r0.x-rpinch.m0[0], oy=r0.y-rpinch.m0[1], c=Math.cos(dd), s=Math.sin(dd);
+      Object.assign(ruler,{ang, len, x:mx+ox*c-oy*s, y:my+ox*s+oy*c}); draw(); } return; }
   if(st.tool==='eraser' && ptr===null){ eraserAt=pos(e); draw(); return; }
   if(e.pointerId!==ptr) return;
+  if(rdrag){ const [x,y]=pos(e), r0=rdrag.r0;
+    if(rdrag.mode==='move'){ ruler.x=r0.x+x-rdrag.p0[0]; ruler.y=r0.y+y-rdrag.p0[1]; }
+    else if(rdrag.mode==='len'){ const [u]=rLocal(x,y); ruler.len=Math.max(150, Math.min(Math.max(W,H)*1.5, u)); }
+    else { const [cx,cy]=rWorld(ruler.len/2,RW/2); const a=Math.atan2(y-cy,x-cx)+Math.PI/2; const na=snapAng(a);
+      const c0=[cx,cy]; ruler.ang=na; const [nx,ny]=rWorld(ruler.len/2,RW/2); ruler.x+=c0[0]-nx; ruler.y+=c0[1]-ny; }
+    draw(); return; }
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   const t = st.tool;
-  if(live?.type==='stroke'){ for(const ev of (evs.length?evs:[e])){ const [x,y]=pos(ev); const l=live.pts[live.pts.length-1]; if(Math.hypot(x-l[0],y-l[1])>1.2) live.pts.push([x,y, ev.pointerType==='pen'?(ev.pressure||.5):.5]); } draw(); }
+  if(live?.type==='stroke' && live.edge!==undefined){ const [x,y]=pos(e); const [px,py]=snapPt(x,y,live.edge,live.size); live.pts=[live.pts[0],[px,py,.5]]; draw(); }
+  else if(live?.type==='stroke'){ for(const ev of (evs.length?evs:[e])){ const [x,y]=pos(ev); const l=live.pts[live.pts.length-1]; if(Math.hypot(x-l[0],y-l[1])>1.2) live.pts.push([x,y, ev.pointerType==='pen'?(ev.pressure||.5):.5]); } draw(); }
   else if(live?.type==='shape'){ const [x,y]=pos(e); live.x2=x; live.y2=y; draw(); }
   else if(t==='eraser'){ const [x,y]=pos(e); eraserAt=[x,y]; eraseAt(x,y); draw(); }
   else if(drag?.mode==='move' && sel){ const [x,y]=pos(e), dx=x-drag.last[0], dy=y-drag.last[1]; moveObj(sel,dx,dy); (drag.riders||[]).forEach(q=>moveObj(q,dx,dy)); drag.last=[x,y]; draw(); }
@@ -566,10 +655,12 @@ cv.addEventListener('pointermove', e => {
 function endPointer(e){
   touches.delete(e.pointerId);
   if(pinch){ if(touches.size<2){ commit(pinch.before); pinch=null; draw(); } return; }
+  if(rpinch){ if(touches.size<2){ rpinch=null; saveRuler(); draw(); } return; }
   if(e.pointerId!==ptr) return; ptr=null;
+  if(rdrag){ rdrag=null; saveRuler(); draw(); return; }
   const t = st.tool;
   if(live){
-    const o = live; live = null;
+    const o = live; live = null; if(o.edge!==undefined){ delete o.edge; if(o.pts.length<2 || Math.hypot(o.pts[1][0]-o.pts[0][0],o.pts[1][1]-o.pts[0][1])<4){ draw(); return; } }
     if(o.type==='shape' && Math.hypot(o.x2-o.x1,o.y2-o.y1)<6){ draw(); return; }
     if(o.magic){ const kind=o.magic; delete o.magic; const inside = enclosed(o); if(inside.length) (kind==='conv'?runConvert:runMagic)(inside); else toast('വാക്ക് എഴുതിയ ശേഷം അതിനെ ചുറ്റി വട്ടമിടൂ'); draw(); return; }
     objs().push(o); commit(before);
@@ -1057,6 +1148,13 @@ $('#next').onclick = () => cur<pages.length-1 && goPage(cur+1);
 $('#addpg').onclick = () => { pages.splice(cur+1,0,{bg:page().bg, objs:[]}); hist.splice(cur+1,0,{undo:[],redo:[]}); goPage(cur+1); toast(`പുതിയ പേജ് ${cur+1}`); };
 $('#undo').onclick = () => { const h=hist[cur]; if(!h.undo.length) return; h.redo.push(snapshot()); page().objs = JSON.parse(h.undo.pop()); sel=null; persist(); updateTop(); draw(); };
 $('#redo').onclick = () => { const h=hist[cur]; if(!h.redo.length) return; h.undo.push(snapshot()); page().objs = JSON.parse(h.redo.pop()); sel=null; persist(); updateTop(); draw(); };
+$('#labbtn').onclick = () => {
+  const go = () => window.__lab = window.AMUPLab.open(stage, { onSnap: blob => placeUpload(blob, 'ലാബ്', false) });
+  if(window.AMUPLab) return go();
+  const sc=document.createElement('script'); sc.src='lab.js'; sc.onload=go; sc.onerror=()=>toast('ലാബ് തുറക്കാനായില്ല. ഇന്റർനെറ്റ് നോക്കൂ.'); document.head.appendChild(sc);
+};
+$('#rulerbtn').onclick = toggleRuler;
+if(rulerOn()) $('#rulerbtn').setAttribute('aria-pressed','true');
 let clearArm=null;
 $('#clear').onclick = () => {
   const b=$('#clear');
